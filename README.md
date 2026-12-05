@@ -2,11 +2,10 @@
 
 # AShareHub Python SDK
 
-**Simple, Pythonic access to Chinese market data**
+**Chinese A-share and ETF data in pandas**
 
-Query A-shares, ETFs, indices, financial statements, capital flows, real-time
-quotes, news, and reference data from Python. Every endpoint returns a familiar
-`pandas.DataFrame`.
+Query historical prices, daily valuations, ETF assets and trading disclosures
+from the AShareHub REST API with Python. Results are pandas DataFrames.
 
 [![PyPI version](https://img.shields.io/pypi/v/asharehub.svg)](https://pypi.org/project/asharehub/)
 [![PyPI downloads](https://img.shields.io/pypi/dm/asharehub.svg)](https://pypi.org/project/asharehub/)
@@ -19,36 +18,15 @@ quotes, news, and reference data from Python. Every endpoint returns a familiar
 
 ---
 
-AShareHub is the official open-source Python client for the hosted AShareHub
-market data API. It gives analysts, researchers, and developers one consistent
-interface for working with Chinese market data without maintaining their own
-collection and normalization pipeline.
+## Find a dataset
 
-## Contents
+| What do you need? | Python methods | Worked example |
+|---|---|---|
+| An individual A-share stock’s historical P/E | `fundamentals` returns static P/E and trailing twelve-month P/E by trading date. | [Daily historical P/E in Python](https://asharehub.com/en/docs/fundamentals#historical-pe-example) |
+| A listed Chinese ETF’s benchmark and daily AUM | `etf_basic` supplies the current tracked index. Join `etf_share_size` by fund symbol for dated asset values. | [ETF index mapping and AUM](https://asharehub.com/en/docs/etf-indices#etf-index-aum-example) |
+| Institutional-seat buying and selling on the Dragon & Tiger list (龙虎榜) | `top_inst` returns disclosed seat rows. Filter the seat name for `机构专用` and retain the listing reason and side. | [龙虎榜机构专用席位 Python 示例](https://asharehub.com/zh/docs/top-inst#institutional-seat-example) |
 
-- [Why AShareHub](#why-asharehub)
-- [Quick start](#quick-start)
-- [Data coverage](#data-coverage)
-- [Common workflows](#common-workflows)
-- [Data conventions](#data-conventions)
-- [Client configuration](#client-configuration)
-- [Error handling](#error-handling)
-- [Documentation and ecosystem](#documentation-and-ecosystem)
-- [Development](#development)
-- [Contributing](#contributing)
-
-## Why AShareHub
-
-- **DataFrame first** — every public method returns a `pandas.DataFrame`, and
-  an empty result returns an empty DataFrame.
-- **One code convention** — stocks, indices, sectors, ETFs, and other
-  instruments use the public `symbol` field consistently.
-- **Broad market coverage** — use one client for prices, fundamentals,
-  financial statements, flows, holdings, ETFs, real-time quotes, and news.
-- **Discoverable contracts** — inspect request parameters and response fields
-  locally through the packaged machine-readable public contract.
-- **Small, familiar API** — install from PyPI, authenticate with one API key,
-  and receive analysis-ready tabular results.
+See [data coverage](#data-coverage) for other datasets and [data conventions](#data-conventions) for symbol and date formats.
 
 ## Quick start
 
@@ -78,17 +56,19 @@ import os
 from asharehub import AShareHub
 
 with AShareHub(api_key=os.environ["ASHAREHUB_API_KEY"]) as client:
-    daily = client.market_daily(
+    daily = client.fundamentals(
         symbol="000001.SZ",
-        start_date="20240101",
-        end_date="20241231",
+        start_date="20260601",
+        end_date="20260630",
     )
 
-print(daily[["trade_date", "open", "high", "low", "close", "vol"]].head())
+if daily.empty:
+    print("No valuation records for this stock and date range.")
+else:
+    print(daily.sort_values("trade_date")[["symbol", "trade_date", "pe", "pe_ttm"]].head())
 ```
 
-`daily` is a regular DataFrame, so it works directly with pandas, notebooks,
-visualization libraries, and research pipelines.
+Each available row is one trading day. `pe` is static P/E and `pe_ttm` uses trailing twelve-month earnings. Both are multiples. Keep missing ratios as missing.
 
 ## Data coverage
 
@@ -142,6 +122,17 @@ with AShareHub(api_key=os.environ["ASHAREHUB_API_KEY"]) as client:
 with AShareHub(api_key=os.environ["ASHAREHUB_API_KEY"]) as client:
     quotes = client.realtime(symbol="000001.SZ,600519.SH,510300.SH")
 ```
+
+### Institutional research and monthly stock picks (0.10.0+)
+
+V2 only: `institutional_surveys`, `survey_participants`, and `broker_recommendations` return DataFrames with explicit `limit=100, offset=0` pagination. Event rows do not duplicate transcripts per institution. Fetch full text with `include_content=True, limit=20` or less. Participant counts represent stored records, not unique institutions. Monthly broker picks use `month="YYYYMM"` and differ from analyst earnings forecasts.
+
+```python
+events = client.institutional_surveys(start_date="20261101", limit=100)
+picks = client.broker_recommendations(month="202611", limit=1000)
+```
+
+Neither dataset exposes a reliable public release timestamp. `month` labels a recommendation month; `surv_date` records the meeting date, not when its transcript became public. Do not use either date alone for strict point-in-time backtests: doing so can introduce look-ahead bias. Such backtests require independently verified publication/availability timestamps and historical source versions.
 
 ## Data conventions
 
@@ -309,14 +300,3 @@ production systems, or trading decisions.
 [asharehub.com](https://asharehub.com)
 
 </div>
-
-### Institutional research and monthly stock picks (0.10.0+)
-
-V2 only: `institutional_surveys`, `survey_participants`, and `broker_recommendations` return DataFrames with explicit `limit=100, offset=0` pagination. Event rows do not duplicate transcripts per institution. Fetch full text with `include_content=True, limit=20` or less. Participant counts represent stored records, not unique institutions. Monthly broker picks use `month="YYYYMM"` and differ from analyst earnings forecasts.
-
-```python
-events = client.institutional_surveys(start_date="20261101", limit=100)
-picks = client.broker_recommendations(month="202611", limit=1000)
-```
-
-Neither dataset exposes a reliable public release timestamp. `month` labels a recommendation month; `surv_date` records the meeting date, not when its transcript became public. Do not use either date alone for strict point-in-time backtests: doing so can introduce look-ahead bias. Such backtests require independently verified publication/availability timestamps and historical source versions.
